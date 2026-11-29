@@ -101,12 +101,14 @@ pub fn decode<'a>(pieces: ObjectPieces<'a>, types: &WireTypes) -> Result<Message
         group.type_id = t;
         return Ok(Message::Chunk { group, attachment: rest, body: pieces.pieces });
     }
-    if !pieces.pieces.is_empty() {
-        return Err(Violation);
-    }
+    // An unknown kind is skipped whatever it carries (§1.1), a cell chunk among
+    // them.
     let Some(mut control) = decode_control(kind, rest)? else {
         return Ok(Message::Skipped);
     };
+    if !pieces.pieces.is_empty() {
+        return Err(Violation);
+    }
     let (wire, t) = match &mut control {
         ControlMessage::Join(Join { object_type, .. }) |
         ControlMessage::Graft(Graft { object_type, .. }) |
@@ -389,9 +391,9 @@ mod tests {
         assert!(matches!(read(&out[..len], &types()), Ok(Message::Chunk { attachment: &[], .. })));
     }
 
-    /// A type the host does not run, and an unknown kind, are skipped; a HAVE
-    /// whose `objectID` names another group, and pieces on a control message,
-    /// are violations.
+    /// A type the host does not run, and an unknown kind with or without
+    /// pieces, are skipped; a HAVE whose `objectID` names another group, and
+    /// pieces on a control message, are violations.
     #[test]
     fn skipped_and_violations() {
         let mut out = Vec::new();
@@ -399,6 +401,9 @@ mod tests {
         assert_eq!(read(&out, &types()), Ok(Message::Skipped));
         out.clear();
         encode_object_pieces(&NO_GROUP, &[0x09, 1, 2], &[], &mut out);
+        assert_eq!(read(&out, &types()), Ok(Message::Skipped));
+        out.clear();
+        encode_object_pieces(&[1; GROUP_BYTES], &[0x07, 1, 2], &[3, 4], &mut out);
         assert_eq!(read(&out, &types()), Ok(Message::Skipped));
 
         let have = Have::offer(GroupId::new(TypeId(0), [1; 32], 0), Bitmap::singleton(0));

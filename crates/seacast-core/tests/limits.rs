@@ -2118,6 +2118,32 @@ fn pushes_go_to_fast_links_and_offers_to_slow_ones_are_bounded() {
     assert_eq!(world.node.config.r, 2);
 }
 
+/// A source that follows its links pushes each chunk to up to `r_fast` peers
+/// on links not slow, and every push it notes is written.
+#[test]
+fn an_adaptive_source_pushes_every_target_it_notes() {
+    let config = NodeConfig { link_adaptive: true, r: 2, r_fast: 4, ..NodeConfig::default() };
+    let mut world = World::with_config(config, Catalog::new(4, 4), 6, InterestKind::All);
+    let g = group(1);
+    let shards: Vec<_> = (0..4).map(|i| chunk(g, i, [0; 32])).collect();
+    let (env, catalog, rng) = (&mut world.env, &world.catalog, &mut world.rng);
+    world.node.publish(g, Shape { n: 4, k: 4 }, &shards, env, catalog, rng);
+    let mut copies = [0usize; 4];
+    for peer in 1..=6 {
+        let sent = world.drain(peer).iter().filter_map(|e| e.chunk.as_ref()).fold(
+            Bitmap::new(),
+            |mut acc, f| {
+                acc.set(f.index);
+                acc
+            },
+        );
+        sent.iter().for_each(|i| copies[i as usize] += 1);
+        let noted = world.node.pairs.pushed(&(peer, g)).map_or(Bitmap::EMPTY, |e| e.bits);
+        assert_eq!(noted, sent, "peer {peer}");
+    }
+    assert_eq!(copies, [4; 4]);
+}
+
 /// The bounds on a slow link are shares of `N` the host sets: asks stop at
 /// `slow_ask_pct`, offers at `slow_offer_pct`.
 #[test]

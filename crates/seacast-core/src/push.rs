@@ -533,7 +533,9 @@ impl<B: ChunkBuffer> SeacastNode<B> {
         // The peers given their leading holding in this pass carry its mark.
         self.mark += 1;
         let mark = self.mark;
-        for copy in 0..r {
+        // Under `link_adaptive` a plan may have more targets than `r`.
+        let copies = plan.iter().map(|(_, targets)| targets.len()).max().unwrap_or(0);
+        for copy in 0..copies {
             for &(i, ref targets) in plan.iter() {
                 if copy < targets.len() {
                     let p = targets[copy];
