@@ -28,7 +28,7 @@ pub struct ObjectPieces<'a> {
     pub pieces: &'a [u8],
 }
 
-fn uvarint_len(mut v: u64) -> usize {
+const fn uvarint_len(mut v: u64) -> usize {
     let mut n = 1;
     while v >= 0x80 {
         v >>= 7;
@@ -58,36 +58,94 @@ fn read_uvarint(bytes: &[u8]) -> Option<(u64, usize)> {
     None
 }
 
-fn field_len(data: &[u8]) -> usize {
-    1 + uvarint_len(data.len() as u64) + data.len()
+const fn field_len(len: usize) -> usize {
+    1 + uvarint_len(len as u64) + len
 }
 
-fn write_field(tag: u8, data: &[u8], out: &mut Vec<u8>) {
-    out.push(tag);
-    write_uvarint(data.len() as u64, out);
-    out.extend_from_slice(data);
+/// A field of `len` bytes, or none if it is empty and optional.
+const fn optional_len(len: usize) -> usize {
+    if len == 0 { 0 } else { field_len(len) }
+}
+
+/// Writes into a slice the caller has sized. Writing past its end is a bug of
+/// the caller's sizing, and panics.
+struct Writer<'a> {
+    out: &'a mut [u8],
+    at: usize,
+}
+
+impl Writer<'_> {
+    fn bytes(&mut self, data: &[u8]) {
+        self.out[self.at..self.at + data.len()].copy_from_slice(data);
+        self.at += data.len();
+    }
+
+    fn uvarint(&mut self, mut v: u64) {
+        while v >= 0x80 {
+            self.out[self.at] = v as u8 | 0x80;
+            self.at += 1;
+            v >>= 7;
+        }
+        self.out[self.at] = v as u8;
+        self.at += 1;
+    }
+
+    /// A length-delimited field whose bytes are `parts`, one after another.
+    fn field(&mut self, tag: u8, len: usize, parts: &[&[u8]]) {
+        self.out[self.at] = tag;
+        self.at += 1;
+        self.uvarint(len as u64);
+        for part in parts {
+            self.bytes(part);
+        }
+    }
 }
 
 /// Appends the framed `TopicSubscription` that opens a topic's stream.
 pub fn encode_subscription(topic: &[u8], out: &mut Vec<u8>) {
-    write_uvarint(field_len(topic) as u64, out);
-    write_field(TOPIC_ID, topic, out);
+    write_uvarint(field_len(topic.len()) as u64, out);
+    out.push(TOPIC_ID);
+    write_uvarint(topic.len() as u64, out);
+    out.extend_from_slice(topic);
 }
 
-/// Appends a framed `ObjectPieces`. An empty `metadata` or `pieces` is left
-/// unset; `object_id` is required and always written.
-pub fn encode_object_pieces(object_id: &[u8], metadata: &[u8], pieces: &[u8], out: &mut Vec<u8>) {
-    let set = |data: &[u8]| if data.is_empty() { 0 } else { field_len(data) };
-    let len = field_len(object_id) + set(metadata) + set(pieces);
-    out.reserve(uvarint_len(len as u64) + len);
-    write_uvarint(len as u64, out);
-    write_field(OBJECT_ID, object_id, out);
-    if !metadata.is_empty() {
-        write_field(METADATA, metadata, out);
+/// The bytes of a framed `ObjectPieces` whose fields are this long, its
+/// length prefix included. An empty `metadata` or `pieces` is left unset.
+pub const fn object_pieces_len(object_id: usize, metadata: usize, pieces: usize) -> usize {
+    let len = field_len(object_id) + optional_len(metadata) + optional_len(pieces);
+    uvarint_len(len as u64) + len
+}
+
+/// Writes a framed `ObjectPieces` at the start of `out` and returns its
+/// length, which is `object_pieces_len`'s. `metadata` is the field's bytes in
+/// parts, written one after another. An empty `metadata` or `pieces` is left
+/// unset; `object_id` is required and always written. Panics if `out` is
+/// shorter.
+pub fn write_object_pieces(
+    object_id: &[u8],
+    metadata: &[&[u8]],
+    pieces: &[u8],
+    out: &mut [u8],
+) -> usize {
+    let meta_len: usize = metadata.iter().map(|part| part.len()).sum();
+    let len = field_len(object_id.len()) + optional_len(meta_len) + optional_len(pieces.len());
+    let mut w = Writer { out, at: 0 };
+    w.uvarint(len as u64);
+    w.field(OBJECT_ID, object_id.len(), &[object_id]);
+    if meta_len > 0 {
+        w.field(METADATA, meta_len, metadata);
     }
     if !pieces.is_empty() {
-        write_field(PIECES, pieces, out);
+        w.field(PIECES, pieces.len(), &[pieces]);
     }
+    w.at
+}
+
+/// Appends a framed `ObjectPieces`, as `write_object_pieces` writes it.
+pub fn encode_object_pieces(object_id: &[u8], metadata: &[u8], pieces: &[u8], out: &mut Vec<u8>) {
+    let at = out.len();
+    out.resize(at + object_pieces_len(object_id.len(), metadata.len(), pieces.len()), 0);
+    write_object_pieces(object_id, &[metadata], pieces, &mut out[at..]);
 }
 
 /// The largest framed message a reader takes for a chunk of up to
@@ -185,6 +243,22 @@ mod tests {
             metadata: &[6],
             pieces: &[1, 2, 3]
         });
+    }
+
+    /// Written into a slice from parts, a frame is the bytes appended whole,
+    /// and as long as its length says, with lengths of two-byte varints.
+    #[test]
+    fn written_in_parts() {
+        let (meta, pieces) = ([7u8; 200], [9u8; 300]);
+        let mut whole = Vec::new();
+        encode_object_pieces(&[1; 35], &meta, &pieces, &mut whole);
+        let mut out = [0u8; 600];
+        let len = write_object_pieces(&[1; 35], &[&meta[..1], &meta[1..]], &pieces, &mut out);
+        assert_eq!(&out[..len], &whole[..]);
+        assert_eq!(len, object_pieces_len(35, 200, 300));
+        let (msg, used) = split_frame(&out[..len], 1 << 20).unwrap().unwrap();
+        assert_eq!(used, len);
+        assert_eq!(decode_object_pieces(msg).unwrap().metadata, &meta[..]);
     }
 
     /// A frame arrives in parts; one longer than the bound is refused on its

@@ -14,8 +14,10 @@
 //!   chunk's id.
 //!
 //! The host owns the streams and the chunks' bytes: it writes a chunk's
-//! `ObjectPieces` itself with [`encode_chunk`], as the gossipsub binding's host
-//! writes its messages, and reads one's body with its codec.
+//! `ObjectPieces` itself with [`write_chunk`], into a buffer it sizes with
+//! [`chunk_frame_len`] (a reservation in its own send buffer), as the
+//! gossipsub binding's host writes its messages, and reads one's body with its
+//! codec. A control message is framed on the stack and handed over whole.
 //!
 //! Only the payload's chunk kind (`0x06`) is read: cells (`0x07`) are skipped
 //! as an unknown kind.
@@ -25,8 +27,8 @@ pub mod message;
 pub mod wire;
 
 pub use frame::{
-    FrameOut, Inbound, Message, NO_GROUP, WireTypes, chunk_body_len, chunk_id, decode,
-    encode_chunk, write_entry,
+    FrameOut, Inbound, MAX_CONTROL_FRAME, Message, NO_GROUP, WireTypes, chunk_body_len,
+    chunk_frame_len, chunk_id, decode, write_chunk, write_entry,
 };
 pub use message::{
     ControlMessage, GROUP_BYTES, KIND_CHUNK, KIND_GRAFT, KIND_HAVE, KIND_JOIN, KIND_PRUNE,
@@ -34,5 +36,5 @@ pub use message::{
 };
 pub use wire::{
     ObjectPieces, PROTOCOL_ID, decode_object_pieces, decode_subscription, encode_object_pieces,
-    encode_subscription, max_frame, split_frame,
+    encode_subscription, max_frame, object_pieces_len, split_frame, write_object_pieces,
 };

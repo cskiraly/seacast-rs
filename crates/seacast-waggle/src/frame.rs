@@ -16,11 +16,14 @@ use crate::{
         ControlMessage, GROUP_BYTES, KIND_CHUNK, MAX_CONTROL, Violation, decode_control,
         encode_graft, encode_have, encode_join, encode_prune, encode_want, read_group, write_group,
     },
-    wire::{ObjectPieces, encode_object_pieces},
+    wire::{ObjectPieces, object_pieces_len, write_object_pieces},
 };
 
 /// `objectID` of a message that names no group.
 pub const NO_GROUP: [u8; 1] = [0x00];
+
+/// The longest framed control message.
+pub const MAX_CONTROL_FRAME: usize = object_pieces_len(GROUP_BYTES, MAX_CONTROL, 0);
 
 /// The most object types numbered apart from the wire.
 const MAX_MAPPED: usize = 8;
@@ -140,8 +143,13 @@ impl ControlMessage {
     }
 }
 
-/// Appends the framed `ObjectPieces` of a control message.
-fn encode_control(control: &ControlMessage, types: &WireTypes, out: &mut Vec<u8>) {
+/// Writes the framed `ObjectPieces` of a control message and returns its
+/// length.
+fn encode_control(
+    control: &ControlMessage,
+    types: &WireTypes,
+    out: &mut [u8; MAX_CONTROL_FRAME],
+) -> usize {
     let mut msg = [0u8; MAX_CONTROL];
     let mut group = [0u8; GROUP_BYTES];
     let (len, object_id): (usize, &[u8]) = match control {
@@ -165,25 +173,28 @@ fn encode_control(control: &ControlMessage, types: &WireTypes, out: &mut Vec<u8>
             (encode_want(w, wire, &mut msg), &group)
         }
     };
-    encode_object_pieces(object_id, &msg[..len], &[], out);
+    write_object_pieces(object_id, &[&msg[..len]], &[], out)
 }
 
-/// Appends a chunk's framed `ObjectPieces`: `attachment` after the kind byte,
-/// `compressed` its frame compressed with snappy.
-pub fn encode_chunk(
+/// The bytes of a chunk's framed `ObjectPieces`, its length prefix included.
+pub const fn chunk_frame_len(attachment: usize, compressed: usize) -> usize {
+    object_pieces_len(GROUP_BYTES, 1 + attachment, compressed)
+}
+
+/// Writes a chunk's framed `ObjectPieces` at the start of `out` and returns
+/// its length, which is `chunk_frame_len`'s: `attachment` after the kind
+/// byte, `compressed` its frame compressed with snappy. Panics if `out` is
+/// shorter.
+pub fn write_chunk(
     group: &GroupId,
     types: &WireTypes,
     attachment: &[u8],
     compressed: &[u8],
-    meta: &mut Vec<u8>,
-    out: &mut Vec<u8>,
-) {
+    out: &mut [u8],
+) -> usize {
     let mut object_id = [0u8; GROUP_BYTES];
     write_group(group, types.to_wire(group.type_id), &mut object_id);
-    meta.clear();
-    meta.push(KIND_CHUNK);
-    meta.extend_from_slice(attachment);
-    encode_object_pieces(&object_id, meta, compressed, out);
+    write_object_pieces(&object_id, &[&[KIND_CHUNK], attachment], compressed, out)
 }
 
 /// The length a chunk's body decompresses to, checked against `max` before
@@ -272,27 +283,22 @@ impl<B> Inbound<B> {
 pub trait FrameOut<B> {
     /// The framed `ObjectPieces` of `message`, for its object type's stream.
     fn control(&mut self, message: &ControlMessage, frame: &[u8]);
-    /// A chunk: the host writes its `ObjectPieces` with [`encode_chunk`], as
+    /// A chunk: the host writes its `ObjectPieces` with [`write_chunk`], as
     /// it holds the frame and any attachment.
     fn chunk(&mut self, chunk: &ChunkMsg<B>);
 }
 
 /// Writes what `SeacastNode::next_to_send` gave, each message its own
 /// `ObjectPieces`: JOINs, GRAFTs and PRUNEs, the chunk, then the HAVEs and
-/// WANTs. `scratch` is the host's, reused.
-pub fn write_entry<B>(
-    entry: &QueueEntry<B>,
-    types: &WireTypes,
-    scratch: &mut Vec<u8>,
-    out: &mut impl FrameOut<B>,
-) {
+/// WANTs.
+pub fn write_entry<B>(entry: &QueueEntry<B>, types: &WireTypes, out: &mut impl FrameOut<B>) {
+    let mut frame = [0u8; MAX_CONTROL_FRAME];
     let joins = entry.joins.iter().map(|j| ControlMessage::Join(*j));
     let grafts = entry.grafts.iter().map(|g| ControlMessage::Graft(*g));
     let prunes = entry.prunes.iter().map(|p| ControlMessage::Prune(*p));
     for message in joins.chain(grafts).chain(prunes) {
-        scratch.clear();
-        encode_control(&message, types, scratch);
-        out.control(&message, scratch);
+        let len = encode_control(&message, types, &mut frame);
+        out.control(&message, &frame[..len]);
     }
     if let Some(chunk) = &entry.chunk {
         out.chunk(chunk);
@@ -300,9 +306,8 @@ pub fn write_entry<B>(
     let haves = entry.haves.iter().map(|h| ControlMessage::Have(*h));
     let wants = entry.wants.iter().map(|w| ControlMessage::Want(*w));
     for message in haves.chain(wants) {
-        scratch.clear();
-        encode_control(&message, types, scratch);
-        out.control(&message, scratch);
+        let len = encode_control(&message, types, &mut frame);
+        out.control(&message, &frame[..len]);
     }
 }
 
@@ -311,7 +316,7 @@ mod tests {
     use seacast_core::{Bitmap, Direction};
 
     use super::*;
-    use crate::wire::{decode_object_pieces, split_frame};
+    use crate::wire::{decode_object_pieces, encode_object_pieces, split_frame};
 
     const AGGREGATES: TypeId = TypeId(1);
 
@@ -354,9 +359,10 @@ mod tests {
             ControlMessage::Want(Want::direct(group, Bitmap::singleton(4))),
         ];
         for control in cases {
-            let mut out = Vec::new();
-            encode_control(&control, &types(), &mut out);
-            let (msg, _) = split_frame(&out, 1 << 20).unwrap().unwrap();
+            let mut out = [0u8; MAX_CONTROL_FRAME];
+            let len = encode_control(&control, &types(), &mut out);
+            let (msg, used) = split_frame(&out[..len], 1 << 20).unwrap().unwrap();
+            assert_eq!(used, len);
             let pieces = decode_object_pieces(msg).unwrap();
             let named = matches!(control, ControlMessage::Have(_) | ControlMessage::Want(_));
             assert_eq!(pieces.object_id.len(), if named { GROUP_BYTES } else { 1 });
@@ -371,15 +377,16 @@ mod tests {
     #[test]
     fn a_chunk_carries_its_attachment() {
         let group = GroupId::new(AGGREGATES, [4; 32], 0);
-        let (mut meta, mut out) = (Vec::new(), Vec::new());
-        encode_chunk(&group, &types(), b"claim", &[1, 2, 3], &mut meta, &mut out);
+        let mut out = [0u8; 64];
+        let len = write_chunk(&group, &types(), b"claim", &[1, 2, 3], &mut out);
+        assert_eq!(len, chunk_frame_len(5, 3));
         assert_eq!(
-            read(&out, &types()),
+            read(&out[..len], &types()),
             Ok(Message::Chunk { group, attachment: b"claim", body: &[1, 2, 3] })
         );
-        out.clear();
-        encode_chunk(&group, &types(), &[], &[1], &mut meta, &mut out);
-        assert!(matches!(read(&out, &types()), Ok(Message::Chunk { attachment: &[], .. })));
+        let len = write_chunk(&group, &types(), &[], &[1], &mut out);
+        assert_eq!(len, chunk_frame_len(0, 1));
+        assert!(matches!(read(&out[..len], &types()), Ok(Message::Chunk { attachment: &[], .. })));
     }
 
     /// A type the host does not run, and an unknown kind, are skipped; a HAVE
@@ -447,8 +454,8 @@ mod tests {
             memo: [0; 32],
             wire_len: 0,
         });
-        let (mut frames, mut scratch) = (Frames(Vec::new(), 0), Vec::new());
-        write_entry(&entry, &types(), &mut scratch, &mut frames);
+        let mut frames = Frames(Vec::new(), 0);
+        write_entry(&entry, &types(), &mut frames);
         assert_eq!((frames.0.len(), frames.1), (3, 1));
 
         let mut parts = Vec::new();
