@@ -4,6 +4,7 @@ members = [
     "crates/seacast-core",
     "crates/seacast-codec",
     "crates/seacast-gossipsub",
+    "crates/seacast-waggle",
     "crates/seacast-sim",
 ]
 

@@ -2,6 +2,13 @@
 
 Working notes for whoever picks this up next. Nothing here is decided unless it says so. Remove an item when it is done; put design that has landed in `README.md`, not here.
 
+## The Waggle binding (`seacast-waggle`)
+
+- **Silver does not use it yet.** Its network tile needs `/waggle/1.0`: a stream per peer and object type, opened with the `TopicSubscription` (the fork digest and the topic name), and a queue, send window and backlog per stream. Its SEACAST adapter needs `decode` and `write_entry` in place of the gossipsub strings and frames, JOIN, GRAFT and PRUNE from the core in place of subscriptions and gossipsub's mesh, and `WireTypes` mapping its aggregates (its type 1) to 3.
+- **The relations on Waggle are the core's own** (`TypeParams::host_relations` false: JOIN from `connect_peer(.., send_joins: true, ..)` and `on_join`, GRAFT and PRUNE from `maintain_relations` and `on_graft`), where on gossipsub the host maps the mesh to one colour (`payload_params`: `m: 1`, symmetric, `host_relations`). The simulator runs this path; Silver does not yet, and must choose the type's `m`, `symmetric` and floors.
+- **The urgent lane** (`seacast-bindings.md` §3: messages without pieces on a stream of their own) is not implemented: one stream per type, as decided for now.
+- **Interop:** Prysm and Lighthouse speak SEACAST on gossipsub only. A Waggle node shares chunks with them only through a second binding on the same link, which nothing here negotiates.
+
 ## Integration into Silver (network and control tiles)
 
 The node runs in the network tile, with its send queues. Decided; not checked against Silver's code.

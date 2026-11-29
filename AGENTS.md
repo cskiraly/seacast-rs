@@ -40,6 +40,7 @@ Assume a very high bar for engineering quality.
 | `crates/seacast-core` | the state machine with its send queues, the host's traits. Only dependency: `fxhash`. |
 | `crates/seacast-codec` | the codec of segmented and standalone types |
 | `crates/seacast-gossipsub` | the gossipsub binding: control strings, the payload's codec, a received `RPC` in parts |
+| `crates/seacast-waggle` | the Waggle binding: the message encoding, Waggle's framing, the messages in `ObjectPieces` |
 | `crates/seacast-sim` | the domain: type ids, the payload catalog, the discrete-event simulator |
 
 The README's last section lists the modules of `seacast-core`.

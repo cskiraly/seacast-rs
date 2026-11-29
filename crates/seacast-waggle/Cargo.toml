@@ -1,0 +1,11 @@
+[package]
+name = "seacast-waggle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Waggle binding of SEACAST: the message encoding, Waggle's framing, the messages in ObjectPieces"
+
+[dependencies]
+seacast-core = { path = "../seacast-core" }
+seacast-codec = { path = "../seacast-codec" }
+seacast-gossipsub = { path = "../seacast-gossipsub" }
