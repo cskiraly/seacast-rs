@@ -4,10 +4,9 @@ Working notes for whoever picks this up next. Nothing here is decided unless it 
 
 ## The Waggle binding (`seacast-waggle`)
 
-- **Silver does not use it yet.** Its network tile needs `/waggle/1.0`: a stream per peer and object type, opened with the `TopicSubscription` (the fork digest and the topic name), and a queue, send window and backlog per stream. Its SEACAST adapter needs `decode` and `write_entry` in place of the gossipsub strings and frames, JOIN, GRAFT and PRUNE from the core in place of subscriptions and gossipsub's mesh, and `WireTypes` mapping its aggregates (its type 1) to 3.
-- **The relations on Waggle are the core's own** (`TypeParams::host_relations` false: JOIN from `connect_peer(.., send_joins: true, ..)` and `on_join`, GRAFT and PRUNE from `maintain_relations` and `on_graft`), where on gossipsub the host maps the mesh to one colour (`payload_params`: `m: 1`, symmetric, `host_relations`). The simulator runs this path; Silver does not yet, and must choose the type's `m`, `symmetric` and floors.
-- **The urgent lane** (`seacast-bindings.md` §3: messages without pieces on a stream of their own) is not implemented: one stream per type, as decided for now.
-- **Interop:** Prysm and Lighthouse speak SEACAST on gossipsub only. A Waggle node shares chunks with them only through a second binding on the same link, which nothing here negotiates.
+- **The relations on Waggle are the core's own** (`TypeParams::host_relations` false: JOIN from `connect_peer(.., send_joins: true, ..)` and `on_join`, GRAFT and PRUNE from `maintain_relations` and `on_graft`), where on gossipsub the host maps the mesh to one colour. Silver's Waggle branch keeps `payload_params`' `m: 1` and symmetric relations with this path; whether a type should take more colours or other floors on Waggle is open.
+- **The lanes are the host's.** Silver and Lighthouse put every message of a type on its one topic by default, and can put the messages without pieces on a control topic of its own; every node of a network does the same. A control stream made no measurable difference in the lab.
+- **Interop:** Prysm speaks SEACAST on gossipsub only. Lighthouse has a Waggle branch with the same topics and wire types as Silver.
 
 ## Integration into Silver (network and control tiles)
 

@@ -695,14 +695,18 @@ impl<B: ChunkBuffer> SeacastNode<B> {
     }
 
     /// The peers a source's pushes of `chunk` are chosen from, before their
-    /// interest is looked at (`seacast.md` §4.7 `candidates_for_source`).
+    /// interest is looked at (`seacast.md` §4.7 `candidates_for_source`). A
+    /// node that follows its links takes every link at any uplink:
+    /// `choose_push` takes those not slow first.
     pub fn source_set<C>(&self, chunk: &ChunkMsg<B>, catalog: &C) -> PeerSet
     where
         C: ObjectCatalog<B>,
     {
         let g = chunk.group;
         let t = g.type_id;
-        if self.config.card13_enabled && self.config.uplink_bps >= self.config.stripe_uplink_bps {
+        let stripe =
+            self.config.card13_enabled && self.config.uplink_bps >= self.config.stripe_uplink_bps;
+        if stripe || self.config.link_adaptive {
             return self.links(t);
         }
         let fam = catalog.family(&g);

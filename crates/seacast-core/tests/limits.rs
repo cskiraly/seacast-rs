@@ -2144,6 +2144,38 @@ fn an_adaptive_source_pushes_every_target_it_notes() {
     assert_eq!(copies, [4; 4]);
 }
 
+/// A source that follows its links takes every link as a candidate for its
+/// pushes, at any uplink, and those not slow before any slow one: the chunks
+/// are dealt over the links that keep up. One that does not pushes to its
+/// relation.
+#[test]
+fn an_adaptive_source_stripes_over_the_links_that_keep_up() {
+    for adaptive in [false, true] {
+        let config =
+            NodeConfig { link_adaptive: adaptive, r: 2, r_fast: 2, ..NodeConfig::default() };
+        assert!(config.uplink_bps < config.stripe_uplink_bps);
+        let mut world = World::with_config(config, Catalog::new(4, 4), 6, InterestKind::All);
+        let g = group(1);
+        let fam = world.catalog.family(&g);
+        // The relation is peers 1 and 2, on slow links.
+        for peer in 1..=2 {
+            world.node.push_out.insert((peer, TYPE, fam, 0));
+            world.node.set_link_slow(peer, true);
+        }
+        let shards: Vec<_> = (0..4).map(|i| chunk(g, i, [0; 32])).collect();
+        let (env, catalog, rng) = (&mut world.env, &world.catalog, &mut world.rng);
+        world.node.publish(g, Shape { n: 4, k: 4 }, &shards, env, catalog, rng);
+        let pushed: Vec<usize> = (1..=6)
+            .map(|peer| world.drain(peer).iter().filter(|e| e.chunk.is_some()).count())
+            .collect();
+        match adaptive {
+            // Two copies of four chunks, dealt over the four links that keep up.
+            true => assert_eq!(pushed, [0, 0, 2, 2, 2, 2]),
+            false => assert_eq!(pushed, [4, 4, 0, 0, 0, 0]),
+        }
+    }
+}
+
 /// The bounds on a slow link are shares of `N` the host sets: asks stop at
 /// `slow_ask_pct`, offers at `slow_offer_pct`.
 #[test]
