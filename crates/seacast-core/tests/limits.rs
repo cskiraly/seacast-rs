@@ -2231,6 +2231,26 @@ fn slow_link_bounds_are_shares_of_the_coded_set() {
     assert!(wide_offered > offered, "{wide_offered} {offered}");
 }
 
+/// Under `cap_asks` a peer on a link that is not slow is asked for no more
+/// than the node lacks to `slow_ask_pct` either.
+#[test]
+fn cap_asks_bounds_the_asks_on_every_link() {
+    let asked = |cap_asks: bool| {
+        let config = NodeConfig { cap_asks, ..NodeConfig::default() };
+        let mut world = World::with_config(config, Catalog::new(8, 4), 2, InterestKind::All);
+        let g = group(1);
+        world.rpc(1, chunk_rpc(chunk(g, 0, [0; 32])));
+        world.drain(1);
+        let mut rpc = Rpc::default();
+        let _ = rpc.haves.push(Have::offer(g, Bitmap::all_bits(8)));
+        world.rpc(1, rpc);
+        world.drain(1).iter().flat_map(|e| e.wants.iter()).map(|w| w.bits.popcount()).sum::<u32>()
+    };
+    // One held: to four of eight, or every index offered that it lacks.
+    assert_eq!(asked(true), 3);
+    assert_eq!(asked(false), 7);
+}
+
 /// With enough links not slow, a forwarded chunk is pushed to none on a slow
 /// link, whatever the random draw among the proven.
 #[test]

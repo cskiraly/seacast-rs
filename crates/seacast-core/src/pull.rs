@@ -613,8 +613,10 @@ impl<B: ChunkBuffer> SeacastNode<B> {
                 return false;
             }
             // Nor, of a peer on a slow link, one for an index past what the node
-            // lacks to decode.
-            None if self.link_slow(peer) && self.asks_reach_share(&ask.group, peer, catalog) => {
+            // lacks to decode. Of any peer under `cap_asks`.
+            None if (self.config.cap_asks || self.link_slow(peer)) &&
+                self.asks_reach_share(&ask.group, peer, catalog) =>
+            {
                 self.held_groups.insert(ask.group);
                 return false;
             }
@@ -677,7 +679,9 @@ impl<B: ChunkBuffer> SeacastNode<B> {
     /// made to send them all to each peer. An index left out is asked for
     /// when one asked for does not come, at the heartbeat's retry. Not for a
     /// group that is not coded, nor for a node that does not decode at `K`,
-    /// nor of a peer whose link is not slow: that one is asked for all.
+    /// nor of a peer whose link is not slow: that one is asked for all. Under
+    /// `cap_asks` every peer is asked so, and a node that does not decode at
+    /// `K` too where any `K` chunks satisfy its interest.
     ///
     /// `K` is in a chunk's header and in no offer. Before the group's first
     /// chunk it is taken as half of what `peer` offers, a coded group having
@@ -691,7 +695,13 @@ impl<B: ChunkBuffer> SeacastNode<B> {
             return false;
         };
         if !catalog.decode_at_k(group) {
-            return false;
+            let any_k = self
+                .groups
+                .bits(group, GroupBits::Interest)
+                .is_some_and(|interest| interest.is_unbounded());
+            if !(self.config.cap_asks && any_k) {
+                return false;
+            }
         }
         let pct = self.config.slow_ask_pct;
         let cap = match rec.hdr {

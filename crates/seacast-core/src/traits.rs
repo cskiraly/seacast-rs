@@ -373,9 +373,14 @@ pub trait Domain {
         context: &[u8],
     ) -> ValidationResult;
 
-    /// Whether the domain commits `group` already: nothing is asked for of a
-    /// group before.
-    fn authenticable(&self, group: &GroupId) -> bool;
+    /// Whether a chunk of `group` may be asked for now. The default is yes
+    /// for every group: a group known from offers alone is asked for, and the
+    /// chunk that answers is authenticated as any other is. A domain that
+    /// asks for nothing of a group it does not commit yet (`seacast.md` §4.2)
+    /// answers so here.
+    fn authenticable(&self, _group: &GroupId) -> bool {
+        true
+    }
 
     /// When a group of type `t` with this `context` leaves the domain's
     /// window, on the host's clock: its state and its deferred chunks go then

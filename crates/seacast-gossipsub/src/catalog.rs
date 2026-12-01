@@ -27,8 +27,13 @@ pub trait PayloadHost {
         context: &[u8],
     ) -> ValidationResult;
 
-    /// Whether an installed block commits `group` (`Domain::authenticable`).
-    fn authenticable(&self, group: &GroupId) -> bool;
+    /// Whether a chunk of `group` may be asked for now
+    /// (`Domain::authenticable`). The default is yes: a group is asked for on
+    /// an offer alone. A host that waits for an installed block to commit
+    /// `group` answers so here.
+    fn authenticable(&self, _group: &GroupId) -> bool {
+        true
+    }
 
     /// When `context`'s slot leaves the live window (`Domain::deadline`).
     fn deadline(&self, _group: &GroupId, _context: &[u8]) -> Option<Timestamp> {

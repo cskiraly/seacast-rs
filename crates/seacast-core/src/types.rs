@@ -484,6 +484,12 @@ pub struct NodeConfig {
     /// for before it asks a slow link for no more. Before the group's first
     /// chunk, the share of what the peer offers.
     pub slow_ask_pct: u8,
+    /// The bound of `slow_ask_pct` holds on every link, slow or not, and for
+    /// a node that does not decode at `K` but takes any `K` chunks. For a
+    /// host whose peers hold different chunks of a group and answer every
+    /// ask: what is asked past the need arrives after the group is complete.
+    /// Not in the specification.
+    pub cap_asks: bool,
     /// The most peers a chunk is offered to as it is forwarded, and a group
     /// as it is published, sampled when there are more. Heartbeat gossip and
     /// rebuilt chunks are not bounded by it. Not in the specification.
@@ -662,6 +668,7 @@ impl Default for NodeConfig {
             slow_push_pct: 100,
             slow_offer_pct: 50,
             slow_ask_pct: 50,
+            cap_asks: false,
             offer_peers: usize::MAX,
             #[cfg(feature = "pull-only")]
             pull_only: false,

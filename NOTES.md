@@ -132,7 +132,7 @@ Added 2026-11-26, after Silver's lab on rate-limited links. The origin of a body
 - **`NodeConfig::pull_only` and `set_peer_pull_only`.** A pull-only node takes the path of a type that is not `EAGER` everywhere (`SeacastNode::eager`): forward pushes nothing, publish offers every chunk, rebuilt chunks are offered. A peer marked pull only is left out of `choose_push`'s candidates, so it is among those offered, and `push_rebuilt` offers to it what it would push. The mark is a field of `Peer`, cleared with the connection.
 - **Behind the `pull-only` cargo feature** of both crates, off by default. Without it `peer_pull_only` is a constant `false` and `eager` reads the type's parameter alone, so the chunk path is as before.
 - **The binding's mode entry** (`mode_string`, `read_mode`): `"MODE" 0x01 flags(1)`, bit 0 pull only. It is the host's to send, on each chunk topic a peer joins, and to read; the node holds no message for it.
-- **Open:** a pull-only node can ask for a group only once its host lets it (`authenticable`): a host that admits a group by its first chunk must let a pull-only node ask before one comes. The mode is per node, not per type.
+- A pull-only node can ask for a group only once its host lets it (`authenticable`). The trait's default now lets it ask on an offer alone; a host that implements the method and admits a group by its first chunk must still let a pull-only node ask before one comes. **Open:** the mode is per node, not per type.
 
 ## Offers bounded in number
 
