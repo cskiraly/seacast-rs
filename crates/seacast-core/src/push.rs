@@ -190,10 +190,10 @@ impl<B: ChunkBuffer> SeacastNode<B> {
             return targets;
         }
         // A peer that takes only what it asks for is offered instead, as is
-        // one on a slow link that has its share of the group.
+        // one that has its link's share of the group.
         for q in self
             .peers_of(set)
-            .filter(|&q| cand(self, q) && !self.peer_pull_only(q) && !self.slow_push_full(q, group))
+            .filter(|&q| cand(self, q) && !self.peer_pull_only(q) && !self.push_full(q, group))
         {
             let _ = targets.push(q);
         }
@@ -261,11 +261,19 @@ impl<B: ChunkBuffer> SeacastNode<B> {
         targets
     }
 
-    /// Whether `peer`, on a slow link, holds or has been pushed
-    /// `slow_push_pct` of `group`'s `N`: it is pushed no more of it. Only for
-    /// a coded group whose shape is known.
-    fn slow_push_full(&self, peer: PeerId, group: &GroupId) -> bool {
-        if self.config.slow_push_pct >= 100 || !self.link_slow(peer) {
+    /// Whether `peer` holds or has been pushed its link's share of `group`'s
+    /// `N`, `slow_push_pct` on a slow link and `fast_push_pct` on another: it
+    /// is pushed no more of it. Only under `link_adaptive`, and for a coded
+    /// group whose shape is known.
+    fn push_full(&self, peer: PeerId, group: &GroupId) -> bool {
+        if !self.config.link_adaptive {
+            return false;
+        }
+        let pct = match self.link_slow(peer) {
+            true => self.config.slow_push_pct,
+            false => self.config.fast_push_pct,
+        };
+        if pct >= 100 {
             return false;
         }
         let Some(shape) = self.groups.get(group).and_then(|rec| rec.hdr) else {
@@ -276,7 +284,7 @@ impl<B: ChunkBuffer> SeacastNode<B> {
         }
         let key = (peer, *group);
         let known = self.pairs.has_bits(&key) | self.pairs.pushed_bits(&key);
-        known.popcount() >= crate::types::share(shape.n, self.config.slow_push_pct)
+        known.popcount() >= crate::types::share(shape.n, pct)
     }
 
     /// Whether chunks of type `t` are pushed: the type's `EAGER`, unless the

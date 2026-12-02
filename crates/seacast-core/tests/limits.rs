@@ -2391,6 +2391,48 @@ fn pushes_to_a_slow_link_stop_at_its_share() {
     assert!(all[2..].iter().sum::<u32>() > bounded[2..].iter().sum::<u32>(), "{all:?} {bounded:?}");
 }
 
+/// A peer on a link that is not slow is pushed no more of a coded group than
+/// `fast_push_pct` of its `N`. The chunks past it go to the slow links, dealt
+/// over them, where without the bound every chunk goes to the one link that
+/// keeps up.
+#[test]
+fn pushes_to_a_fast_link_stop_at_its_share() {
+    let pushed = |fast_push_pct: u8| {
+        let peers: u64 = 4;
+        // No projection: it would stop the pushes before the bound does.
+        let config = NodeConfig {
+            link_adaptive: true,
+            r: 1,
+            fast_push_pct,
+            project_enabled: false,
+            ..NodeConfig::default()
+        };
+        let mut world = World::with_config(config, Catalog::new(8, 4), peers, InterestKind::All);
+        let g = group(1);
+        let fam = world.catalog.family(&g);
+        for peer in 1..=peers {
+            world.node.push_out.insert((peer, TYPE, fam, 0));
+            world.node.set_link_slow(peer, peer != 2);
+        }
+        let mut pushed = [0u32; 5];
+        for index in 0..8 {
+            world.rpc(1, chunk_rpc(chunk(g, index, [0; 32])));
+            for peer in 2..=peers {
+                pushed[peer as usize] +=
+                    world.drain(peer).iter().filter(|e| e.chunk.is_some()).count() as u32;
+            }
+        }
+        pushed
+    };
+    // Unbounded, the link that keeps up takes every chunk.
+    assert_eq!(pushed(100)[2..], [8, 0, 0]);
+    // Half of eight is `K`: the other four go to the slow links.
+    let bounded = pushed(50);
+    assert_eq!(bounded[2], 4);
+    assert_eq!(bounded[3] + bounded[4], 4);
+    assert!(bounded[3] > 0 && bounded[4] > 0, "{bounded:?}");
+}
+
 /// A forwarded chunk is offered to `offer_peers` of the relation at most, a
 /// sample of those not pushed it.
 #[test]
