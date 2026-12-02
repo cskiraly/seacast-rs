@@ -257,8 +257,12 @@ impl<B: ChunkBuffer> SeacastNode<B> {
         if acting.iter().any(|&(g, _)| catalog.duty_for(&g) == Duty::Forward) {
             self.forward(&chunk, peer, &acting, env, catalog, rng);
         }
-        for (g, _) in projected {
+        for &(g, _) in &projected {
             self.check_completion(g, env, catalog, rng);
+        }
+        // After the chunk is held and its group's pull has stopped, if it has.
+        for (g, _) in projected {
+            self.take_up_held(g, env, catalog);
         }
     }
 

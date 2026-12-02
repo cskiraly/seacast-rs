@@ -992,6 +992,38 @@ impl<B: ChunkBuffer> SeacastNode<B> {
         }
     }
 
+    /// A chunk of `group` has come, and its asks no longer count against their
+    /// peers' bounds: under `refill_asks` one group whose asks were held back
+    /// is taken up now, `group` before any other, as the heartbeat would
+    /// take it.
+    pub(crate) fn take_up_held<E, C>(&mut self, group: GroupId, env: &mut E, catalog: &C)
+    where
+        E: RuntimeEnv<B>,
+        C: ObjectCatalog<B>,
+    {
+        if !self.config.refill_asks {
+            return;
+        }
+        // A group that pulls no more has nothing to take up.
+        let stopped = |g: &GroupId| {
+            self.groups.get(g).and_then(|r| r.stop_pull.as_ref()).copied() == Some(true)
+        };
+        if stopped(&group) {
+            self.held_groups.remove(&group);
+        }
+        let held = match self.held_groups.contains(&group) {
+            true => Some(group),
+            false => self.held_groups.iter().next().copied(),
+        };
+        let Some(g) = held else {
+            return;
+        };
+        self.held_groups.remove(&g);
+        for a in self.ledger(&g) {
+            self.retry_offer(a, env, catalog);
+        }
+    }
+
     pub(crate) fn close_promises(&mut self, group: GroupId, index: u32, of_peer: Option<PeerId>) {
         let ask = Ask::new(group, index);
         if let Some(peer) = of_peer {

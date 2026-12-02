@@ -490,6 +490,12 @@ pub struct NodeConfig {
     /// ask: what is asked past the need arrives after the group is complete.
     /// Not in the specification.
     pub cap_asks: bool,
+    /// An ask held back by a bound (`max_asks_per_peer`, the tables) is taken
+    /// up again when a chunk arrives and frees room, a group a chunk, and
+    /// not only at the heartbeat. For a host that sets `max_asks_per_peer`
+    /// low to pace its asks: the bound then follows the answers. Not in the
+    /// specification.
+    pub refill_asks: bool,
     /// The most peers a chunk is offered to as it is forwarded, and a group
     /// as it is published, sampled when there are more. Heartbeat gossip and
     /// rebuilt chunks are not bounded by it. Not in the specification.
@@ -669,6 +675,7 @@ impl Default for NodeConfig {
             slow_offer_pct: 50,
             slow_ask_pct: 50,
             cap_asks: false,
+            refill_asks: false,
             offer_peers: usize::MAX,
             #[cfg(feature = "pull-only")]
             pull_only: false,

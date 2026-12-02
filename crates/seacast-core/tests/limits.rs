@@ -2251,6 +2251,44 @@ fn cap_asks_bounds_the_asks_on_every_link() {
     assert_eq!(asked(false), 7);
 }
 
+/// Under `refill_asks` an ask held back by `max_asks_per_peer` goes out when
+/// a chunk arrives, not at the next heartbeat.
+#[test]
+fn refill_asks_takes_up_held_asks_as_chunks_arrive() {
+    let asked_after_a_chunk = |refill_asks: bool| {
+        let config = NodeConfig { max_asks_per_peer: 2, refill_asks, ..NodeConfig::default() };
+        let mut world = World::with_config(config, Catalog::new(8, 4), 2, InterestKind::All);
+        let g = group(1);
+        // The group opens with a chunk, then peer 1 offers the rest.
+        world.rpc(1, chunk_rpc(chunk(g, 0, [0; 32])));
+        world.drain(1);
+        let mut rpc = Rpc::default();
+        let _ = rpc.haves.push(Have::offer(g, Bitmap::all_bits(8)));
+        world.rpc(1, rpc);
+        let mut first = Bitmap::new();
+        for entry in world.drain(1) {
+            for want in entry.wants.iter() {
+                first |= want.bits;
+            }
+        }
+        // Two asks to the peer, its bound.
+        assert_eq!(first.popcount(), 2);
+        let answered = first.first_index().unwrap();
+        world.rpc(1, chunk_rpc(chunk(g, answered, [0; 32])));
+        let mut next = Bitmap::new();
+        for entry in world.drain(1) {
+            for want in entry.wants.iter() {
+                next |= want.bits;
+            }
+        }
+        // Not for the chunk that came, nor for one already asked for.
+        assert!((next & first).is_empty() && !next.has(0), "{next:?}");
+        next.popcount()
+    };
+    assert_eq!(asked_after_a_chunk(true), 1, "the place the answer freed is taken");
+    assert_eq!(asked_after_a_chunk(false), 0, "held until the heartbeat");
+}
+
 /// With enough links not slow, a forwarded chunk is pushed to none on a slow
 /// link, whatever the random draw among the proven.
 #[test]
