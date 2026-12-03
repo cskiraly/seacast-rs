@@ -917,6 +917,36 @@ fn the_asks_of_one_peer_are_bounded() {
     assert_eq!(world.node.tried.len(), per_peer);
 }
 
+/// A group that completes is asked for no more: the peer asked for its chunks
+/// gets its remaining places under `max_asks_per_peer` back at once, not after
+/// `OFFER_TTL`, also that of an index past the group's count asked for before
+/// its header, and keeps its asks for other groups.
+#[test]
+fn a_complete_group_frees_its_ask_places() {
+    // With no room for the pair's record, only the offer's list names the peer,
+    // and the group's count drops no try past it.
+    let mut config = NodeConfig { max_asks_per_peer: 6, ..NodeConfig::default() };
+    config.capacities.max_pairs = 1;
+    let mut world = World::with_config(config, Catalog::new(8, 4), 2, InterestKind::All);
+    let offer = |world: &mut World, g: GroupId, bits: Bitmap| {
+        let mut rpc = Rpc::default();
+        let _ = rpc.haves.push(Have::offer(g, bits));
+        world.rpc(1, rpc);
+    };
+    let (g, other) = (group(1), group(9));
+    offer(&mut world, other, Bitmap::singleton(0));
+    offer(&mut world, g, Bitmap::singleton(100));
+    offer(&mut world, g, Bitmap::all_bits(8));
+    assert_eq!(world.node.tried.count_of(1), 6);
+    let unasked: Vec<u32> =
+        (0..8).filter(|&i| world.node.tried.get(Ask { group: g, index: i }, 1).is_none()).collect();
+    for i in unasked {
+        world.rpc(2, chunk_rpc(chunk(g, i, [0; 32])));
+    }
+    assert_eq!(world.node.tried.count_of(1), 1);
+    assert!(world.node.tried.get(Ask { group: other, index: 0 }, 1).is_some());
+}
+
 /// The records of every peer together stay within the table.
 #[test]
 fn the_ask_records_of_the_node_are_bounded() {

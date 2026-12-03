@@ -267,7 +267,7 @@ Open on the floors, the sampler and the rest of §4.1:
   - **The bound per peer delays a pull from one announcer.** An offer of more chunks than the bound makes that many asks; the rest wait for the heartbeat, which retries them while the peer's records are still open. The default bound is one group's indices (`MAX_BITMAP_BITS`), so a pull of one whole group from one announcer is not cut; asks of several groups open at one peer can be. The specification's own limit, `MAX_IHAVE_LENGTH`, counts asks per heartbeat and is above the default bound. The simulator's settings do not reach either bound, so this delay is not measured.
   - **A retry does not pass over a full peer.** `pick_announcer` can pick an announcer whose records are full; the ask is then held to the next heartbeat although another announcer may have room.
   - **A probe that cannot record its promise is not sent** and the decode is not deferred.
-  - **Closing a connection scans the two maps** if the peer has a record. A group's end scans them always.
+  - **Closing a connection scans the two maps** if the peer has a record. A group's end scans them always, and its completion or drop too.
   - **A refused record is not logged or counted.** The core has no log.
 - **`kept_parks` is bounded by `max_kept_parks`.** Full, a park is not kept and the node's next connection starts without it. Entries past their end go at the next connect or disconnect, and with their group.
 - **A chunk whose verdict comes after its connection closed is dropped unseen**, also when the verdict is `Accept`: the proof check is spent and the chunk must come again. Chunks of a closed connection still in `unverified` are handed to the host all the same. Both could be avoided by taking the chunk with no sender.

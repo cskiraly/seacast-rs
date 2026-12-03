@@ -1092,5 +1092,9 @@ impl<B: ChunkBuffer> SeacastNode<B> {
 
     pub(crate) fn close_promises_of_group(&mut self, group: &GroupId) {
         self.promises.retain(|a, _, _| &a.group != group);
+        // A group that pulls no more gives back the places its tries hold under
+        // `max_asks_per_peer`, which would last until `OFFER_TTL`.
+        self.tried.retain(|a, _, _| &a.group != group);
+        self.asked_parked.retain_keys(|(of, _)| of != group);
     }
 }
