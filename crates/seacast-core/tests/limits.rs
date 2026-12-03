@@ -1029,6 +1029,37 @@ fn a_retry_passes_over_an_announcer_at_its_bound() {
     assert!(asked(&mut world, 2, last));
 }
 
+/// The heartbeat takes up each group held when it begins once: a group whose
+/// retry is held again takes no turn of another that can be asked for, and is
+/// taken up at a later heartbeat.
+#[test]
+fn a_group_held_again_takes_no_other_groups_turn() {
+    // Either of two held groups may be the set's first: each is held again in turn.
+    for (blocked, free) in [(group(3), group(4)), (group(4), group(3))] {
+        let config = NodeConfig { max_asks_per_peer: 1, ..NodeConfig::default() };
+        let mut world = World::with_config(config, Catalog::new(8, 8), 2, InterestKind::All);
+        let offer = |world: &mut World, peer: PeerId, g: GroupId| {
+            let mut rpc = Rpc::default();
+            let _ = rpc.haves.push(Have::offer(g, Bitmap::singleton(0)));
+            world.rpc(peer, rpc);
+        };
+        // Both peers at their bound, with a group each held for the heartbeat.
+        offer(&mut world, 1, group(1));
+        offer(&mut world, 2, group(2));
+        offer(&mut world, 1, blocked);
+        offer(&mut world, 2, free);
+        assert_eq!(world.node.tried.len(), 2);
+        // Peer 2's chunk comes, and its place frees; peer 1 stays at its bound.
+        world.rpc(2, chunk_rpc(chunk(group(2), 0, [0; 32])));
+        world.heartbeat();
+        assert!(world.node.tried.get(Ask { group: free, index: 0 }, 2).is_some());
+        // Once peer 1's place frees too, the group held again is asked for.
+        world.rpc(1, chunk_rpc(chunk(group(1), 0, [0; 32])));
+        world.heartbeat();
+        assert!(world.node.tried.get(Ask { group: blocked, index: 0 }, 1).is_some());
+    }
+}
+
 /// The records of every peer together stay within the table.
 #[test]
 fn the_ask_records_of_the_node_are_bounded() {
